@@ -132,84 +132,112 @@ export function buildDocumentPdf(doc, orientation = 'portrait') {
   const pdf = new jsPDF({ orientation, unit: 'pt', format: 'a4' });
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
-  const margin = 36;
-  let y = 36;
+  // Matches buildHtml's `padding: 14mm 12mm` (~40pt vertical, ~34pt horizontal).
+  const marginX = 34;
+  const marginY = 40;
+  const contentWidth = pageWidth - marginX * 2;
+  let y = marginY;
 
+  // 1. Optional company header block (mirrors `.top` in buildHtml)
   if (company.name) {
     pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(14);
+    pdf.setFontSize(13.5);
     pdf.setTextColor(15, 23, 42);
-    pdf.text(pdfText(company.name), margin, y);
-    y += 15;
+    const nameBaseline = y + 10.5;
+    pdf.text(pdfText(company.name), marginX, nameBaseline);
+    let compBaseline = nameBaseline;
+
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(9);
+    pdf.setFontSize(8.8);
     pdf.setTextColor(71, 85, 105);
     if (company.address) {
-      pdf.text(pdfText(company.address), margin, y);
-      y += 12;
+      compBaseline += 12.5;
+      pdf.text(pdfText(company.address), marginX, compBaseline);
     }
-    const contactLine = [company.phone && `Phone: ${company.phone}`, company.ntn && `NTN: ${company.ntn}`].filter(Boolean).join('  |  ');
+    const contactLine = [company.phone && `Phone: ${company.phone}`, company.ntn && `NTN: ${company.ntn}`]
+      .filter(Boolean)
+      .join('  ·  ');
     if (contactLine) {
-      pdf.text(pdfText(contactLine), margin, y);
-      y += 12;
+      compBaseline += 12.5;
+      pdf.text(pdfText(contactLine), marginX, compBaseline);
     }
+
+    const dividerY = compBaseline + 10.5;
     pdf.setDrawColor(15, 23, 42);
-    pdf.setLineWidth(1.2);
-    pdf.line(margin, y, pageWidth - margin, y);
-    y += 18;
+    pdf.setLineWidth(1.5);
+    pdf.line(marginX, dividerY, pageWidth - marginX, dividerY);
+    y = dividerY + 14;
   }
 
-  // Title
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(16);
-  pdf.setTextColor(15, 23, 42);
-  pdf.text(pdfText(doc.title || 'Document'), margin, y);
-  y += 18;
-
-  // Party (left) & Facts (right)
+  // 2. Party block (left) & aligned 3-column Facts table (right) — no extra title banner, matching buildHtml
   const party = doc.party || {};
   let leftY = y;
   if (party.label) {
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8);
+    pdf.setFontSize(7.5);
     pdf.setTextColor(100, 116, 139);
-    pdf.text(pdfText(party.label.toUpperCase()), margin, leftY);
-    leftY += 12;
+    pdf.text(pdfText(party.label.toUpperCase()), marginX, leftY + 7);
+    leftY += 10;
   }
   if (party.name) {
     pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(11);
+    pdf.setFontSize(10.8);
     pdf.setTextColor(15, 23, 42);
-    pdf.text(pdfText(party.name), margin, leftY);
+    pdf.text(pdfText(party.name), marginX, leftY + 10);
     leftY += 13;
   }
+  if (party.code) {
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8.8);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text(pdfText(party.code), marginX, leftY + 9);
+    leftY += 11.5;
+  }
   pdf.setFont('helvetica', 'normal');
-  pdf.setFontSize(9);
-  pdf.setTextColor(71, 85, 105);
-  for (const extra of [party.code, party.phone, party.address].filter(Boolean)) {
-    const wrapped = pdf.splitTextToSize(pdfText(extra), (pageWidth - margin * 2) * 0.48);
-    pdf.text(wrapped, margin, leftY);
-    leftY += wrapped.length * 11;
+  pdf.setFontSize(8.8);
+  pdf.setTextColor(15, 23, 42);
+  for (const extra of [party.phone, party.address].filter(Boolean)) {
+    const wrapped = pdf.splitTextToSize(pdfText(extra), contentWidth * 0.46);
+    pdf.text(wrapped, marginX, leftY + 9);
+    leftY += wrapped.length * 11.5;
   }
 
   const facts = [
     [`${doc.title} #`, doc.number],
     ['Date', formatDate(doc.date)],
-    ...('dueDate' in doc ? [['Due Date', doc.dueDate ? formatDate(doc.dueDate) : '-']] : []),
+    ...('dueDate' in doc ? [['Due Date', doc.dueDate ? formatDate(doc.dueDate) : '—']] : []),
     ...(doc.meta || [])
-  ];
+  ].map(([l, v]) => [pdfText(l), pdfText(v ?? '')]);
+
   let rightY = y;
-  pdf.setFontSize(9.5);
-  for (const [label, value] of facts) {
+  if (facts.length) {
     pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(9);
     pdf.setTextColor(15, 23, 42);
-    pdf.text(pdfText(`${label}: ${value ?? ''}`), pageWidth - margin, rightY, { align: 'right' });
-    rightY += 13;
+
+    const maxLabelW = Math.max(...facts.map(([l]) => pdf.getTextWidth(l)));
+    const sepW = pdf.getTextWidth(':');
+    const gap = 6;
+    const maxAllowedValW = contentWidth * 0.36;
+    const measuredMaxValW = Math.max(...facts.map(([, v]) => Math.min(pdf.getTextWidth(v), maxAllowedValW)));
+    const factsLeft = pageWidth - marginX - (maxLabelW + gap + sepW + gap + measuredMaxValW);
+    const sepX = factsLeft + maxLabelW + gap;
+    const valX = sepX + sepW + gap;
+
+    for (const [label, value] of facts) {
+      const wrappedVal = pdf.splitTextToSize(value, maxAllowedValW + 4);
+      const rowBaseline = rightY + 8.5;
+      pdf.text(label, factsLeft, rowBaseline);
+      pdf.text(':', sepX, rowBaseline);
+      pdf.text(wrappedVal, valX, rowBaseline);
+      rightY += Math.max(1, wrappedVal.length) * 13;
+    }
   }
 
-  y = Math.max(leftY, rightY) + 12;
+  y = Math.max(leftY, rightY) + 14;
 
-  const head = [doc.columns.map((c) => pdfText(c.label))];
+  // 3. Line-items table (mirrors `table.items` in buildHtml: dark header, uppercase labels, right-aligned numeric headers, horizontal row dividers only)
+  const head = [doc.columns.map((c) => pdfText(c.label).toUpperCase())];
   const body = doc.rows.map((row) => doc.columns.map((c) => {
     const v = row[c.key];
     return pdfText(c.money ? formatMoney(v) : (v ?? ''));
@@ -221,95 +249,155 @@ export function buildDocumentPdf(doc, orientation = 'portrait') {
 
   autoTable(pdf, {
     startY: y,
-    margin: { left: margin, right: margin },
+    margin: { left: marginX, right: marginX, bottom: 34 },
     head,
     body,
-    theme: 'grid',
-    styles: { fontSize: 8.5, cellPadding: 5, textColor: [15, 23, 42], lineColor: [226, 232, 240], lineWidth: 0.5 },
-    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8 },
+    theme: 'plain',
+    styles: {
+      font: 'helvetica',
+      fontSize: 8.6,
+      cellPadding: { top: 5.5, right: 6, bottom: 5.5, left: 6 },
+      textColor: [15, 23, 42],
+      lineWidth: 0
+    },
+    headStyles: {
+      fillColor: [15, 23, 42],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 7.5,
+      cellPadding: { top: 5.5, right: 6, bottom: 5.5, left: 6 }
+    },
     alternateRowStyles: { fillColor: [248, 250, 252] },
-    columnStyles
+    columnStyles,
+    didParseCell(data) {
+      if (doc.columns[data.column.index]?.align === 'right') {
+        data.cell.styles.halign = 'right';
+      }
+    },
+    didDrawCell(data) {
+      if (data.section === 'body') {
+        const bottomY = data.cell.y + data.cell.height;
+        pdf.setDrawColor(226, 232, 240);
+        pdf.setLineWidth(0.6);
+        pdf.line(data.cell.x, bottomY, data.cell.x + data.cell.width, bottomY);
+      }
+    }
   });
 
-  let afterTableY = (pdf.lastAutoTable?.finalY || y) + 16;
-  if (afterTableY > pageHeight - 130) {
+  // 4. Bottom section: Notes (left) & Totals (right)
+  const totals = doc.totals || [];
+  const noteLines = doc.notes
+    ? pdf.splitTextToSize(pdfText(doc.notes), contentWidth * 0.48)
+    : [];
+  const estimatedNotesH = doc.notes ? 12 + noteLines.length * 11.5 : 0;
+  const estimatedTotalsH = totals.reduce((h, [, , opts], idx) => h + (opts?.strong ? (idx > 0 ? 23 : 20) : 14.5), 0);
+  const bottomBlockH = Math.max(estimatedNotesH, estimatedTotalsH);
+
+  let afterTableY = (pdf.lastAutoTable?.finalY || y) + 12;
+  if (afterTableY + bottomBlockH > pageHeight - 40) {
     pdf.addPage();
-    afterTableY = 40;
+    afterTableY = marginY;
   }
 
-  // Notes (left)
   let notesBottom = afterTableY;
   if (doc.notes) {
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(8.5);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7.5);
     pdf.setTextColor(100, 116, 139);
-    pdf.text('NOTES', margin, notesBottom);
+    pdf.text('NOTES', marginX, notesBottom + 7.5);
     notesBottom += 12;
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(9);
+    pdf.setFontSize(8.8);
     pdf.setTextColor(71, 85, 105);
-    const noteLines = pdf.splitTextToSize(pdfText(doc.notes), (pageWidth - margin * 2) * 0.5);
-    pdf.text(noteLines, margin, notesBottom);
-    notesBottom += noteLines.length * 11;
+    pdf.text(noteLines, marginX, notesBottom + 8.5);
+    notesBottom += noteLines.length * 11.5;
   }
 
-  // Totals (right)
   let totalsBottom = afterTableY;
-  const totals = doc.totals || [];
   if (totals.length) {
-    const labelX = pageWidth - margin - 180;
-    for (const [label, value, opts] of totals) {
+    // Size the totals box to at least 195pt (~260px in buildHtml), expanding if labels/values are wider.
+    let maxRowWidth = 195;
+    totals.forEach(([label, value, opts]) => {
+      pdf.setFont('helvetica', opts?.strong ? 'bold' : 'normal');
+      pdf.setFontSize(opts?.strong ? 10.5 : 8.8);
+      const w = pdf.getTextWidth(pdfText(label)) + 24 + pdf.getTextWidth(pdfText(value));
+      if (w > maxRowWidth) maxRowWidth = w;
+    });
+    const labelX = pageWidth - marginX - Math.min(maxRowWidth, contentWidth * 0.5);
+
+    totals.forEach(([label, value, opts], idx) => {
       if (opts?.strong) {
+        if (idx > 0) totalsBottom += 3;
         pdf.setDrawColor(15, 23, 42);
-        pdf.setLineWidth(1);
-        pdf.line(labelX, totalsBottom - 8, pageWidth - margin, totalsBottom - 8);
+        pdf.setLineWidth(1.5);
+        pdf.line(labelX, totalsBottom, pageWidth - marginX, totalsBottom);
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(11);
+        pdf.setFontSize(10.5);
+        pdf.setTextColor(15, 23, 42);
+        const baseline = totalsBottom + 14.5;
+        pdf.text(pdfText(label), labelX, baseline);
+        pdf.text(pdfText(value), pageWidth - marginX, baseline, { align: 'right' });
+        totalsBottom += 20.5;
       } else {
         pdf.setFont('helvetica', 'normal');
-        pdf.setFontSize(9.5);
+        pdf.setFontSize(8.8);
+        pdf.setTextColor(15, 23, 42);
+        const baseline = totalsBottom + 10;
+        pdf.text(pdfText(label), labelX, baseline);
+        pdf.text(pdfText(value), pageWidth - marginX, baseline, { align: 'right' });
+        totalsBottom += 14.5;
       }
-      pdf.setTextColor(15, 23, 42);
-      pdf.text(pdfText(label), labelX, totalsBottom);
-      pdf.text(pdfText(value), pageWidth - margin, totalsBottom, { align: 'right' });
-      totalsBottom += opts?.strong ? 16 : 14;
-    }
+    });
   }
 
-  let signY = Math.max(notesBottom, totalsBottom) + 46;
-  if (signY > pageHeight - 50) {
+  // 5. Signatures (mirrors `.signs` in buildHtml)
+  let signY = Math.max(notesBottom, totalsBottom) + 48;
+  if (signY + 22 > pageHeight - 36) {
     pdf.addPage();
-    signY = 70;
+    signY = marginY + 48;
   }
   const signs = doc.signs || ['Prepared by', 'Received by'];
+  const signWidth = 150;
   signs.forEach((s, idx) => {
-    const x = idx === 0 ? margin : pageWidth - margin - 140;
+    const x = signs.length === 1
+      ? marginX
+      : marginX + (idx * (contentWidth - signWidth)) / (signs.length - 1);
     pdf.setDrawColor(148, 163, 184);
-    pdf.setLineWidth(0.7);
-    pdf.line(x, signY, x + 140, signY);
+    pdf.setLineWidth(0.75);
+    pdf.line(x, signY, x + signWidth, signY);
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8.5);
+    pdf.setFontSize(8.8);
     pdf.setTextColor(71, 85, 105);
-    pdf.text(pdfText(s), x + 70, signY + 12, { align: 'center' });
+    pdf.text(pdfText(s), x + signWidth / 2, signY + 13, { align: 'center' });
   });
 
+  // 6. Footer (mirrors `.footer` in buildHtml)
   const pageCount = pdf.getNumberOfPages();
   for (let p = 1; p <= pageCount; p += 1) {
     pdf.setPage(p);
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8);
+    pdf.setFontSize(7.5);
     pdf.setTextColor(148, 163, 184);
-    pdf.text('This is a computer-generated document.', margin, pageHeight - 18);
-    pdf.text(`Page ${p} of ${pageCount}`, pageWidth - margin, pageHeight - 18, { align: 'right' });
+    pdf.text('This is a computer-generated document.', pageWidth / 2, pageHeight - 18, { align: 'center' });
+    if (pageCount > 1) {
+      pdf.text(`Page ${p} of ${pageCount}`, pageWidth - marginX, pageHeight - 18, { align: 'right' });
+    }
   }
 
   return pdf;
 }
 
-let previewListener = null;
+const PREVIEW_EVENT = 'erp:print-preview';
+
 export function registerPrintPreviewListener(fn) {
-  previewListener = fn;
-  return () => { if (previewListener === fn) previewListener = null; };
+  if (typeof window === 'undefined') return () => {};
+  const handler = (e) => fn(e.detail);
+  window.addEventListener(PREVIEW_EVENT, handler);
+  window.__erpHasPrintPreview = (window.__erpHasPrintPreview || 0) + 1;
+  return () => {
+    window.removeEventListener(PREVIEW_EVENT, handler);
+    window.__erpHasPrintPreview = Math.max(0, (window.__erpHasPrintPreview || 1) - 1);
+  };
 }
 
 export function executePrint(doc, orientation = 'portrait') {
@@ -346,8 +434,8 @@ export function executePrint(doc, orientation = 'portrait') {
 }
 
 export function printDocument(doc) {
-  if (previewListener) {
-    previewListener(doc);
+  if (typeof window !== 'undefined' && window.__erpHasPrintPreview > 0) {
+    window.dispatchEvent(new CustomEvent(PREVIEW_EVENT, { detail: doc }));
     return;
   }
   executePrint(doc);

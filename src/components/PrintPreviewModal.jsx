@@ -17,11 +17,17 @@ export default function PrintPreviewModal() {
       setPreviewUrl('');
       return undefined;
     }
-    const pdf = buildDocumentPdf(doc, orientation);
-    const blob = pdf.output('blob');
-    const url = URL.createObjectURL(blob);
-    setPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
+    try {
+      const pdf = buildDocumentPdf(doc, orientation);
+      const blob = pdf.output('blob');
+      const url = URL.createObjectURL(blob);
+      setPreviewUrl(url);
+      return () => URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Failed to build PDF preview:', err);
+      setPreviewUrl('');
+      return undefined;
+    }
   }, [doc, orientation]);
 
   useEffect(() => {
