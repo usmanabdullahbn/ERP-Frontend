@@ -9,12 +9,13 @@ import Badge from '../components/Badge';
 import { useAuth } from '../context/AuthContext';
 import { formatMoney } from '../components/ui';
 
-const empty = { name: '', email: '', phone: '', address: '', taxNumber: '', discountRate: 0, openingBalance: 0, creditLimit: 0 };
+const empty = { name: '', email: '', phone: '', address: '', taxNumber: '', discountRate: 0, openingBalance: 0, creditLimit: 0, receivableAccount: '' };
 
 export default function Customers() {
   const { hasPermission } = useAuth();
   const canManage = hasPermission('sales.manage');
   const [customers, setCustomers] = useState([]);
+  const [accounts, setAccounts] = useState([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(empty);
@@ -31,10 +32,13 @@ export default function Customers() {
   const [statementTo, setStatementTo] = useState('');
 
   const load = () => api.get('/customers').then((res) => setCustomers(res.data)).catch(() => setLoadError('Could not load customers.'));
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    api.get('/accounts').then((res) => setAccounts(res.data || [])).catch(() => {});
+  }, []);
 
   const openCreate = () => { setEditing(null); setForm(empty); setError(''); setModalOpen(true); };
-  const openEdit = (c) => { setEditing(c); setForm(c); setError(''); setModalOpen(true); };
+  const openEdit = (c) => { setEditing(c); setForm({ ...c, receivableAccount: c.receivableAccount || '' }); setError(''); setModalOpen(true); };
 
   const save = async (e) => {
     e.preventDefault();
@@ -181,6 +185,14 @@ export default function Customers() {
               </Field>
             )}
           </div>
+          <Field label="Receivable Account (Optional — blank = default 1100 uPVC Receivable)">
+            <select value={form.receivableAccount} onChange={(e) => setForm({ ...form, receivableAccount: e.target.value })} className="input text-xs">
+              <option value="">Default (1100 Accounts Receivable)</option>
+              {accounts.filter((a) => a.type === 'ASSET').map((a) => (
+                <option key={a._id} value={a._id}>{a.code} — {a.name}</option>
+              ))}
+            </select>
+          </Field>
           <button type="submit" disabled={submitting} className="mt-2 bg-ledger-teal text-white rounded-lg py-2 text-sm font-medium hover:bg-teal-800 disabled:opacity-60">
             {submitting ? 'Saving…' : editing ? 'Save changes' : 'Create customer'}
           </button>
