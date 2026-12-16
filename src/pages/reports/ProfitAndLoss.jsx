@@ -298,6 +298,23 @@ export default function ProfitAndLoss() {
               </div>
             )}
 
+            {/* 5. TRADING (NON-uPVC) SUMMARY */}
+            {data.tradingSummary && (data.tradingSummary.sales !== 0 || data.tradingSummary.cogs !== 0) && (
+              <div>
+                <div className="px-4 py-2.5 bg-amber-50/70 border-b border-slate-200 flex justify-between items-center">
+                  <span className="font-display text-xs uppercase tracking-wider font-semibold text-amber-800">5. Separate Trading Business (Non-uPVC)</span>
+                </div>
+                {(data.tradingSummary.salesRows || []).filter(lineVisible).map((r) => renderAccountRow(r))}
+                {(data.tradingSummary.cogsRows || []).filter(lineVisible).map((r) => renderAccountRow(r, { isDeduction: true }))}
+                <div className="px-4 py-2.5 bg-amber-50/50 border-y border-slate-200 flex justify-between items-center font-semibold text-sm">
+                  <span className="text-ink-900">Net Trading Profit</span>
+                  <span className={`font-figures ${data.tradingSummary.netProfit >= 0 ? 'text-ledger-teal' : 'text-ledger-rose'}`}>
+                    {money(data.tradingSummary.netProfit)}
+                  </span>
+                </div>
+              </div>
+            )}
+
             {/* NET PROFIT FOOTER */}
             <div className="bg-ink-900 px-5 py-4 flex flex-wrap justify-between items-center gap-2">
               <div className="flex items-center gap-2.5">

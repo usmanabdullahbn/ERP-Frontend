@@ -8,12 +8,13 @@ import FilterBar, { matchesSearch } from '../components/FilterBar';
 import { useAuth } from '../context/AuthContext';
 import { formatMoney, formatAltQty } from '../components/ui';
 
-const empty = { sku: '', name: '', category: '', unit: 'pcs', altUnit: '', altUnitFactor: 0, type: 'STOCK', costPrice: 0, salePrice: 0, taxRate: 0, reorderLevel: 0, openingStock: 0 };
+const empty = { sku: '', name: '', category: '', unit: 'pcs', altUnit: '', altUnitFactor: 0, type: 'STOCK', costPrice: 0, salePrice: 0, taxRate: 0, reorderLevel: 0, openingStock: 0, salesAccount: '', cogsAccount: '', inventoryAccount: '' };
 
 export default function Products() {
   const { hasPermission } = useAuth();
   const canManage = hasPermission('inventory.manage');
   const [products, setProducts] = useState([]);
+  const [accounts, setAccounts] = useState([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(empty);
@@ -28,10 +29,26 @@ export default function Products() {
   const [stockFilter, setStockFilter] = useState('');
 
   const load = () => api.get('/products').then((res) => setProducts(res.data)).catch(() => setLoadError('Could not load products.'));
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    api.get('/accounts').then((res) => setAccounts(res.data || [])).catch(() => {});
+  }, []);
 
   const openCreate = () => { setEditing(null); setForm(empty); setError(''); setModalOpen(true); };
-  const openEdit = (p) => { setEditing(p); setForm({ ...p, altUnit: p.altUnit || '', altUnitFactor: p.altUnitFactor || 0, openingStock: Number(p.totalStock || 0) }); setError(''); setModalOpen(true); };
+  const openEdit = (p) => {
+    setEditing(p);
+    setForm({
+      ...p,
+      altUnit: p.altUnit || '',
+      altUnitFactor: p.altUnitFactor || 0,
+      openingStock: Number(p.totalStock || 0),
+      salesAccount: p.salesAccount || '',
+      cogsAccount: p.cogsAccount || '',
+      inventoryAccount: p.inventoryAccount || ''
+    });
+    setError('');
+    setModalOpen(true);
+  };
 
   const save = async (e) => {
     e.preventDefault();
@@ -209,6 +226,38 @@ export default function Products() {
               </label>
             </div>
           )}
+          <div className="pt-2 border-t border-slate-200">
+            <span className="block text-xs font-semibold text-slate-500 mb-2">Custom GL Accounts (Optional — blank = default uPVC 4000 / 5000 / 1200)</span>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="block">
+                <span className="block text-xs font-medium text-slate-600 mb-1">Sales Account</span>
+                <select value={form.salesAccount} onChange={(e) => setForm({ ...form, salesAccount: e.target.value })} className="input text-xs">
+                  <option value="">Default (4000 Sales)</option>
+                  {accounts.filter((a) => a.type === 'INCOME').map((a) => (
+                    <option key={a._id} value={a._id}>{a.code} — {a.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="block text-xs font-medium text-slate-600 mb-1">COGS Account</span>
+                <select value={form.cogsAccount} onChange={(e) => setForm({ ...form, cogsAccount: e.target.value })} className="input text-xs">
+                  <option value="">Default (5000 COGS)</option>
+                  {accounts.filter((a) => a.type === 'EXPENSE').map((a) => (
+                    <option key={a._id} value={a._id}>{a.code} — {a.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="block text-xs font-medium text-slate-600 mb-1">Inventory Account</span>
+                <select value={form.inventoryAccount} onChange={(e) => setForm({ ...form, inventoryAccount: e.target.value })} className="input text-xs">
+                  <option value="">Default (1200 Inventory)</option>
+                  {accounts.filter((a) => a.type === 'ASSET').map((a) => (
+                    <option key={a._id} value={a._id}>{a.code} — {a.name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
           <button type="submit" disabled={submitting} className="mt-2 btn-teal disabled:opacity-60">{submitting ? 'Saving…' : editing ? 'Save changes' : 'Create product'}</button>
         </form>
       </Modal>
