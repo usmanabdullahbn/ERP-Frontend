@@ -58,6 +58,8 @@ const SECTIONS = [
       { to: '/reports/sales-profit-loss', label: 'Sales Profit & Margin' },
       { to: '/reports/sales-summary', label: 'Sales Summary' },
       { to: '/reports/purchase-summary', label: 'Purchase Summary' },
+      { to: '/reports/invoice-register', label: 'Sales Invoice Register' },
+      { to: '/reports/bill-register', label: 'Purchase Bill Register' },
       { to: '/reports/stock-summary', label: 'Stock Summary' },
       { to: '/reports/item-activity', label: 'Item Activity' },
       { to: '/reports/pending-orders', label: 'Pending Orders' },
